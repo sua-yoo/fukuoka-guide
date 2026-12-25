@@ -1,5 +1,5 @@
 'use strict';
-const VERSION='456b2eb5fea34fa6';
+const VERSION='ff75730714392cc5';
 const BASE=new URL('./',self.location.href);
 const PREFIX='fukuoka-guide:'+BASE.pathname+':';
 const CACHE=PREFIX+VERSION;
