@@ -19,7 +19,7 @@ Relative paths support project URLs and custom domains. No repository-name edits
 ## Add to a phone
 
 - iPhone: open the hosted URL in Safari → Share → Add to Home Screen → keep Open as Web App enabled → Add.
-- Android: open it in Chrome → menu → Install and create shortcut → Install (wording can vary), or tap “앱 저장”.
+- Android: open it in Chrome → menu → Install and create shortcut → Install (wording can vary), or tap “앱 설치”.
 - Open online once and wait for “오프라인 사용 가능”. Test airplane mode before travelling. Photos, maps and guide content are saved. Google Maps and external websites need internet.
 
 Browser storage can be cleared or evicted. If that happens, reopen online and allow the app to save again.
