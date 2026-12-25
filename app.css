@@ -232,3 +232,16 @@ summary::-webkit-details-marker{display:none}
 .plan-text{display:block;min-width:0}
 .plan-when{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px}
 .plan-title{display:block;margin-top:2px}
+
+/* ---------- collapsed map: a slim strip with the region chip and the one button ---------- */
+html.map-folded{--map-h:48px}
+html.map-folded .map,html.map-folded .map-note,html.map-folded .layer-menu,html.map-folded .map-tools button:not(#btn-fold){display:none}
+html.map-folded .map-tools{top:1px;flex-direction:row}
+html.map-folded .map-tools button{flex-direction:row;gap:4px;width:auto;min-height:44px;padding:0 10px}
+html.map-folded .map-tools #btn-fold .icon{transform:rotate(180deg)}
+html.map-folded .map-region{top:10px}
+/* a place without a photo: no empty box */
+.place-row--plain{grid-template-columns:minmax(0,1fr)}
+.sheet-meta--row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:-8px 0 0}
+.sheet-meta--row>*+*{margin-top:0}
+.empty{padding:16px 0}

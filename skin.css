@@ -89,6 +89,8 @@ strong{color:var(--ink);font-weight:650}
 .map-note{color:var(--ink-2)}
 .map-tools button{color:var(--ink);font-size:12px;font-weight:650;line-height:1.2}
 .map-tools button:not([hidden])~button,.layer-menu button+button{border-top:1px solid var(--line)}
+html.map-folded .map-tools button{border-top:0}
+.empty{color:var(--ink-2);font-size:13px}
 .map-tools button[aria-expanded=true],.map-tools button.is-on{color:var(--accent)}
 .map-tools button:disabled{color:var(--dot);cursor:default}
 .map-tools button:focus-visible,.layer-menu button:focus-visible{outline-offset:-3px}
@@ -174,3 +176,4 @@ strong{color:var(--ink);font-weight:650}
   .tab:hover,.seg-item:hover,.sheet-close:hover,.layer-menu button:hover{color:var(--ink)}
   .map-tools button:not(:disabled):hover,.layer-menu button:hover{background:var(--page)}
 }
+.sheet-title:focus-visible{outline:none}

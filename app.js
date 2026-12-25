@@ -234,7 +234,7 @@
     const p = places[id];
     if (!p) return '';
     const tags = planTags(p);
-    return '<li><button type="button" class="place-row" data-place="' + esc(id) + '">' + thumb(p, 'thumb thumb--row') +
+    return '<li><button type="button" class="place-row' + (p.image ? '' : ' place-row--plain') + '" data-place="' + esc(id) + '">' + (p.image ? thumb(p, 'thumb thumb--row') : '') +
       '<span class="place-text"><span class="place-name">' + rich(p.nameKo) + '</span>' + original(p.originalName, 'ja-name') +
       (p.areaKo ? '<span class="place-area">' + rich(p.areaKo) + '</span>' : '') +
       (tags ? '<span class="place-tags">' + tags + '</span>' : '') + '</span></button></li>';
@@ -429,8 +429,22 @@
     if (optional.length) html += '<section class="sheet-sec"><h3 class="sheet-h">' + esc(L.optional || '시간이 남으면') + '</h3><ul class="place-list">' + optional.map(placeRow).join('') + '</ul></section>';
     return {title: rich(s.titleKo), html: html};
   }
+  /* The places of one layer that are not on this day's plan, by name, for the region the map is showing. */
+  function sheetLayer(key) {
+    const layer = LAYERS.find(l => l[0] === key), day = dayOf(state.day), region = map.region();
+    const ids = [];
+    G.libraries.forEach(lib => { if (lib.category === key) lib.placeIds.forEach(id => {
+      if (!ids.includes(id) && coordsOf(id) && regionOf(id) === region && !day.visits.some(v => v.id === id)) ids.push(id);
+    }); });
+    /* Places that are on no day come first, then the ones that belong to another day. */
+    ids.sort((a, b) => Number(!!(places[a].plan || []).length) - Number(!!(places[b].plan || []).length));
+    return {title: esc(layer[1]), html: '<div class="sheet-meta sheet-meta--row"><p>' + esc(map.regionName()) + ' · 이 날 방문지 외</p>' +
+      '<button type="button" class="text-link" data-layer-off="' + esc(key) + '">끄기</button></div>' +
+      (ids.length ? '<ul class="place-list">' + ids.map(placeRow).join('') + '</ul>' : '<p class="empty">이 지역에는 없어요.</p>')};
+  }
   function sheetContent(target) {
     if (target.type === 'place') return sheetPlace(target.id);
+    if (target.type === 'layer') return sheetLayer(target.key);
     const day = dayOf(target.day);
     return sheetStop(day, day.byNumber[target.stop]);
   }
@@ -560,7 +574,7 @@
   }
   function onScroll() {
     ticking = false;
-    if (state.tab !== 'plan' || state.sheet || !rows.length || performance.now() < lockUntil) return;
+    if (state.tab !== 'plan' || state.sheet || !rows.length || performance.now() < lockUntil || performance.now() < holdUntil) return;
     /* The reading line sits about 130px under the map; the last row whose heading has reached it is the active stop. */
     const line = window.scrollY + stickyBottom + 130;
     let i = 0;
@@ -638,6 +652,7 @@
     if (parts[0] === 'places') return {tab: 'plan', day: DAYS[0].day, stop: null, sheet: null};   /* the place library is gone */
     if (parts[0] === 'calc') return {tab: 'calc', sheet: null};
     if (parts[0] === 'buy') return {tab: 'buy', shop: B.shops[Number(parts[1])] && parts[1] !== undefined ? Number(parts[1]) : null, sheet: null};
+    if (parts[0] === 'layer' && LAYERS.some(l => l[0] === parts[1])) return {tab: null, sheet: {type: 'layer', key: parts[1]}};
     if (parts[0] === 'place' && places[parts[1]]) return {tab: null, sheet: {type: 'place', id: parts[1]}};
     if (parts[0] === 'map') return {tab: 'plan', day: state.day, stop: null, sheet: null};
     return null;
@@ -655,6 +670,7 @@
       showPlan(first ? first.day : state.day, first ? first.number : state.stop);
     }
     state.sheet = route.sheet || null;
+    if (state.sheet && state.sheet.type === 'layer') setLayer(state.sheet.key, true);
     if (state.sheet) {
       closeLayerMenu();
       openSheet(sheetContent(state.sheet), !!opts.user && !hadSheet, opts.pop ? sheetScroll[hIndex] : 0);
@@ -727,6 +743,29 @@
     return null;
   }
 
+  /* ---------- collapsing the map ---------- */
+  const foldBtn = $('#btn-fold');
+  let holdUntil = 0;
+  function foldMap(folded, quiet) {
+    if (root.classList.contains('map-folded') === folded) return;
+    const before = mapwrap.offsetHeight, y = window.scrollY;
+    root.classList.toggle('map-folded', folded);
+    foldBtn.setAttribute('aria-expanded', String(!folded));
+    $('span', foldBtn).textContent = folded ? '지도' : '접기';
+    closeLayerMenu();
+    try { localStorage.setItem(STORE + ':map', folded ? 'folded' : 'open'); } catch (error) {}
+    /* The list stays where it is being read when there is scroll to take up the change in map height;
+       near the top of a day the content simply moves up under the strip. No spacer, never a gap. */
+    const delta = mapwrap.offsetHeight - before;
+    if (state.tab === 'plan' && !quiet) {
+      holdUntil = performance.now() + 300;
+      /* Expanding near the top of a day (less scrolled than the map is tall) just lets the content move down again. */
+      if (!(delta > 0 && y < delta)) window.scrollTo(0, Math.max(0, y + delta));
+    }
+    measure();
+    if (!folded) { map.resize(true); cameraKey = ''; syncPlanMap({animate: false}); }
+  }
+  foldBtn.addEventListener('click', () => foldMap(!root.classList.contains('map-folded')));
   /* ---------- controls ---------- */
   function closeLayerMenu() {
     if (layerMenu.hidden) return;
@@ -740,18 +779,25 @@
     layerBtn.setAttribute('aria-expanded', 'true');
     map.set({});
   });
+  function setLayer(key, on) {
+    if (on) state.layers.add(key); else state.layers.delete(key);
+    $$('[data-layer]', layerMenu).forEach(b => b.setAttribute('aria-pressed', String(state.layers.has(b.dataset.layer))));
+    layerBtn.classList.toggle('is-on', state.layers.size > 0);
+  }
+  /* Choosing a layer turns its pins on and opens its places as a list; choosing it again turns it off. */
   layerMenu.addEventListener('click', event => {
     const button = event.target.closest('[data-layer]');
     if (!button) return;
     const key = button.dataset.layer;
-    if (state.layers.has(key)) state.layers.delete(key); else state.layers.add(key);
-    button.setAttribute('aria-pressed', String(state.layers.has(key)));
-    layerBtn.classList.toggle('is-on', state.layers.size > 0);
     closeLayerMenu();
-    syncPlanMap({animate: true});
+    if (state.layers.has(key)) { setLayer(key, false); syncPlanMap({animate: true}); return; }
+    foldMap(false);
+    setLayer(key, true);
+    syncPlanMap({animate: false});
+    navigate('#/layer/' + key);
   });
   /* 숙소: centre the map on it; its pin opens the page. */
-  $('#btn-base').addEventListener('click', () => { if (map.focusOn(G.meta.basePointId || 'base', {animate: true, force: true})) cameraKey = 'focus'; });
+  $('#btn-base').addEventListener('click', () => { foldMap(false); if (map.focusOn(G.meta.basePointId || 'base', {animate: true, force: true})) cameraKey = 'focus'; });
   $('#btn-zoom-in').addEventListener('click', () => map.zoomBy(1.7));
   $('#btn-zoom-out').addEventListener('click', () => map.zoomBy(1 / 1.7));
   document.addEventListener('pointerdown', event => {
@@ -786,8 +832,11 @@
     }
     const zoomed = el.closest('[data-zoom]');
     if (zoomed) { openZoom(zoomed); return; }
+    const off = el.closest('[data-layer-off]');
+    if (off) { setLayer(off.dataset.layerOff, false); dismissSheet(); return; }
     const place = el.closest('[data-place]');
-    if (place) { navigate('#/place/' + encodeURIComponent(place.dataset.place)); return; }
+    /* From the layer list the place's page takes the list's place, so closing it returns to the day. */
+    if (place) { navigate('#/place/' + encodeURIComponent(place.dataset.place), state.sheet && state.sheet.type === 'layer' ? 'replace' : 'push'); return; }
     const detail = el.closest('[data-detail]');
     if (detail) { navigate('#/day/' + state.day + '/stop/' + detail.dataset.detail + '/detail'); return; }
     const go = el.closest('[data-go]');
@@ -825,12 +874,14 @@
     if (route.sheet) {
       /* A link straight into a sheet gets the view under it as the entry before, so Back closes the sheet. */
       const first = route.sheet.type === 'place' ? (places[route.sheet.id].plan || [])[0] : null;
-      const under = route.sheet.type === 'stop' ? planHash(route.day, route.stop) : first ? planHash(first.day, first.number) : planHash(DAYS[0].day, null);
+      if (route.sheet.type === 'layer') route.day = (recall() || {day: DAYS[0].day}).day;
+      const under = route.sheet.type === 'layer' ? planHash(route.day, null) : route.sheet.type === 'stop' ? planHash(route.day, route.stop) : first ? planHash(first.day, first.number) : planHash(DAYS[0].day, null);
       history.replaceState({b: 0, s: 0}, '', under);
       hIndex = 1;
       history.pushState({b: 1, s: 1}, '', hash);
     } else history.replaceState({b: 0, s: 0}, '', hash);
   } catch (error) {}
+  try { if (localStorage.getItem(STORE + ':map') === 'folded') foldMap(true, true); } catch (error) {}
   apply(route, {initial: true});
   window.FukuokaB = {state: state, map: map};
 })();
