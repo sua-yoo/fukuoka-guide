@@ -21,6 +21,7 @@
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   const ICON = {
     check: '<svg class="icon" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false"><path d="M4.5 10.5 8 14l7.5-8"/></svg>',
+    route: '<svg class="icon leg-glyph" viewBox="0 0 20 20" width="14" height="14" aria-hidden="true" focusable="false"><path d="M4 16V9.5a3 3 0 0 1 3-3h8.5"/><path d="M12.5 3.5l3 3-3 3"/></svg>',
     chevron: '<svg class="icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false"><path d="M7.5 4.5 13 10l-5.5 5.5"/></svg>'
   };
 
@@ -64,19 +65,25 @@
       if (!next) return;
       const fan = stop.ids.length > 1 || next.ids.length > 1;
       stop.ids.forEach(from => next.ids.forEach(to => {
-        if (from !== to && coordsOf(from) && coordsOf(to) && regionOf(from) === regionOf(to)) segments.push({from: from, to: to, n: stop.number, alt: fan});
+        if (from !== to && coordsOf(from) && coordsOf(to) && regionOf(from) === regionOf(to)) segments.push({from: from, to: to, n: stop.number, alt: fan, meal: stop.ids.length > 1 ? stop.number : next.number});
       }));
     });
     const visits = [];
     stops.forEach(stop => stop.ids.forEach(id => { if (coordsOf(id)) visits.push({number: stop.number, id: id, alt: stop.ids.length > 1}); }));
     const extraIds = [];
     stops.forEach(stop => (stop.src.relatedIds || []).concat(stop.src.optionalIds || []).forEach(id => { if (coordsOf(id) && !extraIds.includes(id)) extraIds.push(id); }));
-    return {src: src, day: src.day, sections: sections, stops: stops, byNumber: byNumber, blocks: blocks, segments: segments, visits: visits, extraIds: extraIds};
+    /* The day's main region: where most of its stops are. Shown whole when the day opens at its first stop. */
+    const count = {};
+    visits.forEach(v => { const r = regionOf(v.id); count[r] = (count[r] || 0) + 1; });
+    const main = Object.keys(count).sort((a, b) => count[b] - count[a])[0];
+    const overview = [];
+    visits.forEach(v => { if (regionOf(v.id) === main && !overview.includes(v.id)) overview.push(v.id); });
+    return {src: src, day: src.day, overview: overview, sections: sections, stops: stops, byNumber: byNumber, blocks: blocks, segments: segments, visits: visits, extraIds: extraIds};
   }
   const DAYS = G.days.map(buildDay);
   const dayOf = n => DAYS.find(d => d.day === Number(n)) || DAYS[0];
 
-  const state = {tab: null, day: DAYS[0].day, stop: null, layers: new Set(), sheet: null};
+  const state = {tab: null, day: DAYS[0].day, stop: null, layers: new Set(), sheet: null, at: {}};
 
   /* ---------- elements ---------- */
   const root = document.documentElement, app = $('#app');
@@ -107,7 +114,7 @@
     const im = p && p.image;
     if (!im) return '';
     return '<figure class="photo' + (im.objectFit === 'contain' ? ' is-contain' : '') + '"><img src="' + esc(im.src) + '" alt="' + esc(im.altKo || '') +
-      '" width="320" height="200" loading="lazy" decoding="async"' + (im.objectPosition ? ' style="object-position:' + esc(im.objectPosition) + '"' : '') + '></figure>';
+      '" width="320" height="180" loading="lazy" decoding="async"' + (im.objectPosition ? ' style="object-position:' + esc(im.objectPosition) + '"' : '') + '></figure>';
   }
   const dayTag = (day, timeKo) => '<span class="tagged"><span class="tag">' + esc(day) + '일차</span><span class="tag-time">' + rich(timeKo) + '</span></span>';
   const isJa = text => /[\u3040-\u30ff\u3400-\u9fff]/.test(String(text ?? ''));
@@ -127,7 +134,7 @@
     const says = plain((leg.fromKo && leg.toKo ? leg.fromKo + '에서 ' + leg.toKo + '까지 ' : '') + (leg.titleKo || leg.modeKo) + ' ' + leg.durationKo + (leg.distanceKo ? ' ' + leg.distanceKo : '') + ', 구글 지도 길찾기');
     return '<a class="leg-link" href="' + esc(leg.url) + '" target="_blank" rel="noopener noreferrer" aria-label="' + esc(says) + '">' +
       (labelled && leg.labelKo ? '<span class="leg-label">' + rich(leg.labelKo) + '</span>' : '') +
-      '<span class="leg-mode">' + rich(leg.titleKo || leg.modeKo) + '</span><span class="leg-dur">' + rich(leg.durationKo) + '</span>' +
+      '<span class="leg-mode">' + rich(leg.titleKo || leg.modeKo) + '</span><span class="leg-dur">' + ICON.route + rich(leg.durationKo) + '</span>' +
       (leg.distanceKo ? '<span class="leg-dist">' + rich(leg.distanceKo) + '</span>' : '') + '</a>';
   }
   function legNotes(leg) {
@@ -143,25 +150,34 @@
       html += '<p class="tt-single"><b>' + rich(one.departKo) + '</b> ' + rich(one.fromKo) + ' <span aria-hidden="true">→</span> <b>' + rich(one.arriveKo) + '</b> ' + rich(one.toKo) +
         (one.connectionKo ? '<span class="tt-conn">' + rich(one.connectionKo) + '</span>' : '') + '</p>';
     }
+    const guide = tt.guide;
     if (tt.table && tt.table.groups && tt.table.groups.length) {
       const t = tt.table, heads = [L.depart || '출발', L.arrive || '도착', L.service || '교통편'];
-      const shown = heads.slice(0, 2);
-      html += '<div class="tt">' + (t.captionHidden ? '' : '<p class="tt-cap">' + rich(t.captionKo) + '</p>') +
-        '<p class="tt-row tt-heads" aria-hidden="true">' + shown.map(h => '<span>' + esc(h) + '</span>').join('') + '</p>' +
-        t.groups.map(g => '<table class="tt-group">' + (g.endpointsKo ? '<caption>' + rich(g.endpointsKo) + '</caption>' : '<caption class="vh">' + rich(t.captionKo) + '</caption>') +
+      /* The planned departure is the first option in the data; rows are then shown in departure order. */
+      const planned = (t.groups[0].rows || [])[0];
+      const byTime = rows => rows.slice().sort((a, b) => plain(a.departKo).localeCompare(plain(b.departKo)));
+      const loose = t.groups.filter(g => !g.endpointsKo), named = t.groups.filter(g => g.endpointsKo);
+      const groups = named.map(g => ({captionKo: g.endpointsKo, rows: byTime(g.rows || [])}));
+      if (loose.length) groups.unshift({captionKo: t.captionKo, rows: byTime(loose.reduce((all, g) => all.concat(g.rows || []), []))});
+      html += '<div class="tt"><p class="tt-row tt-heads" aria-hidden="true">' + heads.slice(0, 2).map(h => '<span>' + esc(h) + '</span>').join('') + '</p>' +
+        groups.map(g => '<table class="tt-group"><caption>' + rich(g.captionKo) + '</caption>' +
           '<thead class="vh"><tr>' + heads.map(h => '<th scope="col">' + esc(h) + '</th>').join('') + '</tr></thead><tbody>' +
-          (g.rows || []).map(r => '<tr class="tt-row"><td class="tt-time">' + rich(r.departKo) + '</td><td class="tt-time">' + rich(r.arriveKo) + '</td><td class="tt-service">' + rich(r.serviceKo) +
+          g.rows.map(r => '<tr class="tt-row"><td class="tt-time">' + rich(r.departKo) + '</td><td class="tt-time">' + rich(r.arriveKo) +
+            (r === planned ? '<span class="tag tag--quiet tt-plan">기본</span>' : '') + '</td><td class="tt-service">' + rich(r.serviceKo) +
             (r.fromKo ? '<span class="tt-from">' + rich(r.fromKo) + '</span>' : '') + '</td></tr>').join('') + '</tbody></table>').join('') + '</div>';
     }
-    const guide = tt.guide;
     if (guide) {
-      html += '<details class="fold"><summary>' + ICON.chevron + '<span>' + rich(guide.summaryKo) + '</span></summary><div class="fold-body">' +
-        (guide.routeKo ? '<p>' + rich(guide.routeKo) + '</p>' : '') +
-        (guide.timetableUrl ? outLink(guide.timetableUrl, L.timetableLink || '공식 시간표', 'leg-more') : '') +
-        (guide.notes || []).map(n => '<div class="tt-note"><p class="tt-head">' + rich(n.headKo) + '</p>' + (n.textKo ? '<p>' + rich(n.textKo) + '</p>' : '') +
-          (n.legs || []).map(l => legLink(l, true) + legNotes(l)).join('') +
-          ((n.links || []).length ? '<p class="tt-links">' + n.links.map(k => outLink(k.url, k.labelKo, 'leg-more')).join('') + '</p>' : '') + '</div>').join('') +
-        '</div></details>';
+      /* The fallback line stays in view under the timetable; only the per-option notes fold away. */
+      if (guide.routeKo) html += '<p class="leg-route tt-fallback">' + rich(guide.routeKo) + '</p>';
+      const notes = (guide.notes || []).filter(n => n.textKo || (n.legs || []).length || (n.links || []).length);
+      if (notes.length || guide.timetableUrl) {
+        html += '<details class="fold"><summary>' + ICON.chevron + '<span>' + rich(guide.summaryKo) + '</span></summary><div class="fold-body">' +
+          (guide.timetableUrl ? outLink(guide.timetableUrl, L.timetableLink || '공식 시간표', 'leg-more') : '') +
+          notes.map(n => '<div class="tt-note"><p class="tt-head">' + rich(n.headKo) + '</p>' + (n.textKo ? '<p>' + rich(n.textKo) + '</p>' : '') +
+            (n.legs || []).map(l => legLink(l, true) + legNotes(l)).join('') +
+            ((n.links || []).length ? '<p class="tt-links">' + n.links.map(k => outLink(k.url, k.labelKo, 'leg-more')).join('') + '</p>' : '') + '</div>').join('') +
+          '</div></details>';
+      }
     }
     return html;
   }
@@ -169,11 +185,10 @@
     return '<li class="leg ' + (leg.walking ? 'is-walk' : 'is-ride') + '"><div class="leg-main">' + legLink(leg, false) + legNotes(leg) +
       (leg.timetable ? timetable(leg.timetable) : '') + '</div></li>';
   }
-  /* Two alternatives sit side by side as photo cards; three are stacked rows. */
+  /* Meal alternatives are stacked rows on every day. */
   function altList(stop) {
-    const cards = stop.choices.length === 2;
     const ways = stop.choices.filter(c => c.legIn || c.legOut);
-    return '<p class="pick">' + esc(L.pickOne || '한 곳 선택') + '</p><ul class="alts' + (cards ? ' alts--cards' : '') + '">' + stop.choices.map(c => {
+    return '<p class="pick">' + esc(L.pickOne || '한 곳 선택') + '</p><ul class="alts">' + stop.choices.map(c => {
       const p = places[c.id] || {};
       return '<li class="alt"><button type="button" class="alt-main" data-place="' + esc(c.id) + '">' + thumb(p, 'thumb') +
         '<span class="alt-text"><span class="alt-name">' + rich(c.nameKo) + (c.recommended ? ' <span class="tag">추천</span>' : '') + '</span>' +
@@ -187,27 +202,31 @@
           (c.legIn ? legLink(c.legIn, true) + legNotes(c.legIn) : '') + (c.legOut ? legLink(c.legOut, true) + legNotes(c.legOut) : '') + '</div>').join('') + '</div></details>' : '');
   }
   function stopRow(day, stop) {
-    const s = stop.src;
-    let html = '<li class="stop" id="stop-' + day.day + '-' + esc(stop.number) + '" data-stop="' + esc(stop.number) + '">' + pin(stop.number) +
-      '<div class="stop-body"><div class="stop-meta"><span class="stop-time">' + timeHtml(s.timeKo) +
+    const s = stop.src, meal = !!(s.choices && s.choices.length);
+    /* The heading (number, time, title, Japanese name) opens the stop's page; a meal has none, so its heading only selects it. */
+    let html = '<li class="stop" id="stop-' + day.day + '-' + esc(stop.number) + '" data-stop="' + esc(stop.number) + '">' +
+      '<div class="stop-pin"' + (meal ? '' : ' data-detail="' + esc(stop.number) + '"') + '>' + pin(stop.number) + '</div>' +
+      '<div class="stop-body"><div class="stop-head"' + (meal ? ' data-go="' : ' data-detail="') + esc(stop.number) + '">' +
+      '<div class="stop-meta"><span class="stop-time">' + timeHtml(s.timeKo) +
       (stop.anchor ? '' : '<span class="tag tag--quiet">지도에 없음</span>') + '</span>' +
-      (s.choices ? '' : '<button type="button" class="more" data-detail="' + esc(stop.number) + '" aria-label="' + esc(plain(s.titleKo)) + ' 자세히">자세히</button>') + '</div>' +
-      '<h3 class="stop-title"><button type="button" class="stop-go" data-go="' + esc(stop.number) + '">' + rich(s.titleKo) + '</button></h3>';
-    if (!s.choices) html += original(s.originalName || (places[s.id] || {}).originalName, 'ja-name ja-name--stop');
+      (meal ? '' : '<span class="more" aria-hidden="true">자세히</span>') + '</div>' +
+      '<h3 class="stop-title"><button type="button" class="stop-go"' + (meal ? '' : ' aria-label="' + esc(plain(s.titleKo)) + ' 자세히"') + '>' + rich(s.titleKo) + '</button></h3>' +
+      (meal ? '' : original(s.originalName || (places[s.id] || {}).originalName, 'ja-name ja-name--stop')) + '</div>';
     if (s.noteKo) html += '<p class="stop-note">' + rich(s.noteKo) + '</p>';
     if (s.bulletsKo && s.bulletsKo.length) html += '<ul class="bullets">' + s.bulletsKo.map(b => '<li>' + rich(b) + '</li>').join('') + '</ul>';
     if (s.choices && s.choices.length) html += altList(s);
     return html + '</div></li>' + (stop.leg ? legRow(stop.leg) : '');
   }
   function renderDay(day) {
-    let html = '<header class="day-head"><h1 class="day-title">' + rich(day.src.titleKo) + '</h1><p class="day-sum">' + rich(day.src.summaryKo) + '</p></header>';
+    let html = '<header class="day-head"><h1 class="day-title">' + rich(day.src.titleKo) + '</h1><p class="day-sum">' + rich(day.src.summaryKo) + '</p>' +
+      '<p class="day-hint">제목을 누르면 상세 정보, 이동 시간을 누르면 길찾기가 열려요.</p></header>';
     day.sections.forEach(sec => {
       html += '<section class="block">' + (sec.titleKo ? '<h2 class="sec-title">' + rich(sec.titleKo) + '</h2>' : '') +
         '<ol class="stops">' + sec.stops.map(stop => stopRow(day, stop)).join('') + '</ol></section>';
     });
     const next = DAYS.find(d => d.day === day.day + 1);
     html += '<footer class="day-end"><p class="day-note">' + rich(G.meta.itineraryNoteKo) + '</p>' +
-      (next ? '<a class="day-next" href="#/day/' + next.day + '" data-nav="replace"><span class="tag">' + next.day + '일차</span><span>' + rich(next.src.titleKo) + '</span></a>' : '') + infoFooter() + '</footer>';
+      (next ? '<a class="day-next" href="#/day/' + next.day + '" data-nav="push" data-daylink="' + next.day + '"><span class="tag">' + next.day + '일차</span><span>' + rich(next.src.titleKo) + '</span></a>' : '') + infoFooter() + '</footer>';
     viewPlan.innerHTML = html;
   }
 
@@ -236,12 +255,12 @@
       '<img src="' + esc(item.image) + '" alt="" width="68" height="68" loading="lazy" decoding="async"></button>' +
       '<div class="buy-text"><p class="buy-name">' + rich(item.nameKo) + (item.sizeKo ? '<span class="buy-size">' + rich(item.sizeKo) + '</span>' : '') + '</p>' +
       (item.nameJa ? '<p class="ja-name" lang="ja">' + esc(item.nameJa) + '</p>' : '') +
-      '<p class="buy-price"><span class="buy-yen">¥' + num.format(item.yen) + '</span><span class="buy-won">약 ' + num.format(item.won) + '원</span></p></div></li>';
+      '<p class="buy-price"><span class="buy-yen">¥' + num.format(item.yen) + '</span><span class="buy-won">환급 후 약 ' + num.format(item.won) + '원</span></p></div></li>';
   }
   function renderBuy() {
     let html = '<header class="day-head"><h1 class="day-title">' + rich(B.titleKo) + '</h1>' + '</header>';
-    B.shops.forEach(shop => {
-      html += '<section class="block shop"><p class="sec-title">' + rich(shop.whenKo) + '</p>' +
+    B.shops.forEach((shop, i) => {
+      html += '<section class="block shop" id="shop-' + i + '"><p class="sec-title">' + rich(shop.whenKo) + '</p>' +
         '<h2 class="shop-name">' + rich(shop.nameKo) + '</h2>' + original(shop.originalName, 'ja-name ja-name--block') +
         '<p class="shop-where"><span>' + rich(shop.whereKo) + '</span>' + (shop.url ? outLink(shop.url, L.directions || '현위치에서 길찾기', 'leg-more') : '') + '</p>' +
         '<ul class="buy-items">' + (shop.items || []).map(buyItem).join('') + '</ul>' +
@@ -254,10 +273,11 @@
   /* ---------- 계산기: the guide's yen to won calculator, on the guide's reference rate ---------- */
   let calcRefresh = null;
   function renderCalc() {
-    viewCalc.innerHTML = '<header class="day-head"><h1 class="day-title">환율 계산기</h1></header>' +
+    viewCalc.innerHTML = '<header class="day-head"><h1 class="day-title">계산기</h1></header>' +
       '<section class="block calc" id="buy-calc">' +
       '<div class="calc-fields"><label for="calc-yen"><span>세금 포함 가격 (엔)</span>' +
-      '<input id="calc-yen" type="text" inputmode="numeric" enterkeyhint="done" placeholder="예: 2,970" autocomplete="off" maxlength="24"></label>' +
+      '<input id="calc-yen" type="text" inputmode="numeric" enterkeyhint="done" placeholder="예: 2,970" autocomplete="off" maxlength="24" aria-describedby="calc-hint">' +
+      '<span class="calc-hint" id="calc-hint" hidden>숫자만 입력하세요. 예: 2,970</span></label>' +
       '<label for="calc-tax"><span>소비세율</span><select id="calc-tax"><option value="10">10% · 일반 상품</option>' +
       '<option value="8">8% · 포장 식품</option></select></label></div>' +
       '<div class="calc-totals"><div class="calc-total"><label for="calc-won">원화 예상 금액</label>' +
@@ -265,8 +285,7 @@
       '<div class="calc-total"><label for="calc-refund">환급 후 예상 금액</label>' +
       '<output id="calc-refund" for="calc-yen calc-tax" aria-live="polite">—</output></div></div>' +
       '<p class="calc-rate"><span id="calc-rate-info"></span> ' +
-      '<a class="leg-more" id="calc-rate-source" href="https://www.exchangerate-api.com" target="_blank" rel="noopener noreferrer" hidden>ExchangeRate-API</a></p></section>' +
-      '<p class="page-foot">' + outLink('https://www.customs.go.jp/kaigairyoko/taxrefund.htm', '면세 기준 ↗', 'leg-more') + ' 같은 면세점에서 하루 1인 세전 5,000엔 이상. 환급 수수료 제외.</p>';
+      '<a class="leg-more" id="calc-rate-source" href="https://www.exchangerate-api.com" target="_blank" rel="noopener noreferrer" hidden>ExchangeRate-API</a></p></section>';
     const amount = $('#calc-yen'), rate = $('#calc-tax'), result = $('#calc-won'), refund = $('#calc-refund');
     const rateInfo = $('#calc-rate-info'), rateSource = $('#calc-rate-source');
     /* The live rate works as in the guide: one request to ExchangeRate-API, kept on the device until
@@ -291,6 +310,7 @@
       const yen = Number(value.replace(/,/g, ''));
       const valid = /^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(value) && Number.isSafeInteger(yen) && yen <= 999999999;
       amount.setAttribute('aria-invalid', String(Boolean(raw) && !valid));
+      $('#calc-hint').hidden = !raw || valid;
       /* Both figures at once: the plain conversion, and the same price with the consumption tax refunded. */
       result.value = raw && valid ? '약 ' + num.format(Math.round(yen * wonPerYen)) + '원' : '—';
       refund.value = raw && valid ? '약 ' + num.format(Math.round(yen * wonPerYen / (1 + Number(rate.value) / 100))) + '원' : '—';
@@ -371,6 +391,17 @@
     return '<div class="btns">' + (m ? outLink('https://www.google.com/maps/search/?api=1&query=' + m[1], '구글 지도', 'btn btn--primary') : '') +
       outLink(p.mapUrl, L.directions || '현위치에서 길찾기', 'btn') + '</div>';
   }
+  /* A shop that has things on the buying list links straight to them. */
+  function buyLink(id) {
+    const i = B.shops.findIndex(shop => shop.placeId && shop.placeId === id && (shop.items || []).length);
+    return i < 0 ? '' : '<a class="text-link" href="#/buy/' + i + '" data-nav="replace">살 것 보기</a>';
+  }
+  /* Name once in the header; then the Japanese name, area and day tag; the two map buttons; the photo; the facts. */
+  function sheetTop(p, tags) {
+    return '<div class="sheet-meta">' + (p.originalName ? '<p>' + original(p.originalName, 'ja-name') + '</p>' : '') +
+      (p.areaKo ? '<p>' + rich(p.areaKo) + '</p>' : '') + (tags ? '<p class="place-tags">' + tags + '</p>' : '') + '</div>' +
+      links(p) + photo(p) + facts(p) + buyLink(p.id);
+  }
   function planRows(p) {
     const plan = p.plan || [];
     if (!plan.length) return '';
@@ -380,29 +411,22 @@
       '<span class="plan-title">' + rich(entry.titleKo) + '</span></span></a></li>').join('') + '</ul></section>';
   }
   function sheetPlace(id) {
-    const p = places[id], tags = planTags(p);
-    return {title: rich(p.nameKo), html: '<div class="sheet-meta">' +
-      (p.originalName ? '<p>' + original(p.originalName, 'ja-name') + '</p>' : '') + (p.areaKo ? '<p>' + rich(p.areaKo) + '</p>' : '') +
-      (tags ? '<p class="place-tags">' + tags + '</p>' : '') + '</div>' + photo(p) + facts(p) + links(p) + planRows(p)};
+    const p = places[id];
+    return {title: rich(p.nameKo), html: sheetTop(p, planTags(p)) + planRows(p)};
   }
   function sheetStop(day, stop) {
     const s = stop.src, p = places[s.id] || {};
-    let html = '<div class="sheet-meta"><p class="place-tags">' + dayTag(day.day, s.timeKo) + '</p>';
+    let html;
     if (s.choices && s.choices.length) {
-      html += '</div><section><h3 class="sheet-h">' + esc(L.pickOne || '한 곳 선택') + '</h3><ul class="place-list">' + s.choices.map(c => placeRow(c.id)).join('') + '</ul></section>';
-    } else {
-      if (p.nameKo && plain(p.nameKo) !== plain(s.titleKo)) html += '<p class="sheet-place">' + rich(p.nameKo) + '</p>';
-      if (p.originalName || s.originalName) html += '<p>' + original(p.originalName || s.originalName, 'ja-name') + '</p>';
-      if (p.areaKo) html += '<p>' + rich(p.areaKo) + '</p>';
-      html += '</div>' + photo(p) + facts(p);
-    }
+      html = '<div class="sheet-meta"><p class="place-tags">' + dayTag(day.day, s.timeKo) + '</p></div>' +
+        '<section><h3 class="sheet-h">' + esc(L.pickOne || '한 곳 선택') + '</h3><ul class="place-list">' + s.choices.map(c => placeRow(c.id)).join('') + '</ul></section>';
+    } else html = sheetTop(p, dayTag(day.day, s.timeKo));
     const related = s.relatedIds || [], optional = s.optionalIds || [], walks = s.walks || [];
     if (related.length || walks.length) {
       html += '<section class="sheet-sec"><h3 class="sheet-h">' + esc(L.related || '함께 들를 곳') + '</h3>' + (related.length ? '<ul class="place-list">' + related.map(placeRow).join('') + '</ul>' : '') +
         walks.map(l => legLink(l, true) + legNotes(l)).join('') + '</section>';
     }
     if (optional.length) html += '<section class="sheet-sec"><h3 class="sheet-h">' + esc(L.optional || '시간이 남으면') + '</h3><ul class="place-list">' + optional.map(placeRow).join('') + '</ul></section>';
-    if (!(s.choices && s.choices.length)) html += links(p);
     return {title: rich(s.titleKo), html: html};
   }
   function sheetContent(target) {
@@ -410,20 +434,32 @@
     const day = dayOf(target.day);
     return sheetStop(day, day.byNumber[target.stop]);
   }
-  function openSheet(content, animate) {
+  let opener = null;
+  function openSheet(content, animate, scrollTop) {
     sheetTitle.innerHTML = content.title;
     sheetBody.innerHTML = content.html;
-    sheetBody.scrollTop = 0;
-    if (sheet.open) return;
-    root.classList.add('sheet-open');
-    sheet.showModal();
-    if (animate && !reduceMotion.matches && sheet.animate) {
-      sheet.animate([{transform: 'translateY(32px)', opacity: 0}, {transform: 'none', opacity: 1}], {duration: 200, easing: 'cubic-bezier(.2,.7,.2,1)'});
+    if (!sheet.open) {
+      /* Focus is handed back by hand on close (without scrolling), so the list never moves under the sheet. */
+      opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+      if (opener) opener.blur();
+      root.classList.add('sheet-open');
+      sheet.showModal();
+      if (animate && !reduceMotion.matches && sheet.animate) {
+        sheet.animate([{transform: 'translateY(32px)', opacity: 0}, {transform: 'none', opacity: 1}], {duration: 200, easing: 'cubic-bezier(.2,.7,.2,1)'});
+      }
     }
+    sheetBody.scrollTop = scrollTop || 0;   /* after showModal: its focus step can scroll the body */
   }
   function closeSheet() {
-    if (sheet.open) sheet.close();
+    if (!sheet.open) { root.classList.remove('sheet-open'); return; }
+    /* Closing hands focus back to the row that opened the sheet; the list must not move because of it. */
+    const y = window.scrollY;
+    lockUntil = performance.now() + 300;
+    sheet.close();
     root.classList.remove('sheet-open');
+    if (opener && opener.isConnected) opener.focus({preventScroll: true});
+    opener = null;
+    if (window.scrollY !== y) window.scrollTo(0, y);
   }
 
   /* ---------- map ---------- */
@@ -437,36 +473,46 @@
   const map = window.FukuokaMap.create(mapFrame, {
     obstacles: obstacles,
     onRegion: (key, label) => { regionTag.textContent = label; },
+    onZoom: at => { $('#btn-zoom-out').disabled = at.atMin; $('#btn-zoom-in').disabled = at.atMax; },
     onTap: hit => {
       if (hit.type === 'place') { navigate('#/place/' + encodeURIComponent(hit.id)); return; }
       if (state.tab !== 'plan') return;
-      /* A pin that carries several stops steps through them on repeated taps. */
-      const at = hit.numbers.indexOf(state.stop);
-      goStop(hit.numbers[(at + 1) % hit.numbers.length], true);
+      /* A merged pin keeps the current stop when it is one of the merged ones; otherwise it goes to the first. */
+      goStop(hit.numbers.includes(state.stop) ? state.stop : hit.numbers[0], true);
     }
   });
   regionTag.textContent = map.regionName();
 
-  let cameraKey = '', cameraTimer = 0;
+  let cameraKey = '', cameraTimer = 0, atOverview = false;
   function hollowFor(day) {
     const ids = day.extraIds.slice();
     G.libraries.forEach(lib => { if (state.layers.has(lib.category)) lib.placeIds.forEach(id => { if (!ids.includes(id)) ids.push(id); }); });
     return ids.filter(id => !day.visits.some(v => v.id === id));
   }
-  /* The camera frames the active stop's block and only moves when the block changes. */
+  /* The camera frames the active stop's block. It moves when the block changes, and also whenever
+     the active pin has been lost from view (after a manual zoom or pan). */
   function syncPlanMap(opts) {
     opts = opts || {};
     const day = dayOf(state.day), open = state.sheet;
     const stop = (open && open.type === 'stop' && open.day === day.day && day.byNumber[open.stop]) || day.byNumber[state.stop] || day.stops[0];
     const focus = open && open.type === 'place' ? open.id : null;
-    map.set({mode: 'plan', visits: day.visits, segments: day.segments, hollowIds: hollowFor(day), activeNumbers: [stop.number], activeLeg: stop.number, focusId: focus});
+    const hollow = hollowFor(day);
+    map.set({mode: 'plan', visits: day.visits, segments: day.segments, hollowIds: hollow, activeNumbers: [stop.number], activeLeg: stop.number, focusId: focus});
     clearTimeout(cameraTimer);
     /* A stop without a known position keeps the view as it is and says so on the map. */
     $('#map-note').hidden = !!focus || !!stop.anchor;
     if (focus) { if (coordsOf(focus) && map.focusOn(focus, {animate: opts.animate})) cameraKey = 'focus'; return; }
-    const key = day.day + ':' + stop.block;
-    if (!stop.anchor || key === cameraKey) return;
-    const move = () => { cameraKey = key; map.frameIds(day.blocks[stop.block], {animate: opts.animate}); };
+    if (!stop.anchor) return;
+    /* A day opened at its first stop shows the whole day in its main region; with a layer on, its pins are framed too. */
+    const whole = atOverview && stop === day.stops[0] && day.overview.length > 1;
+    const base = whole ? day.overview : day.blocks[stop.block];
+    /* With a layer on, the frame widens to the layer's places around this block (within 700 m), so they can be seen and tapped
+       without flattening the block's own pins into one. */
+    const near = id => regionOf(id) === regionOf(base[0]) && base.some(b => metres(coordsOf(b), coordsOf(id)) < 700);
+    const ids = base.concat(state.layers.size ? hollow.filter(near) : []);
+    const key = day.day + ':' + (whole ? 'all' : stop.block) + ':' + Array.from(state.layers).sort().join(',');
+    if (key === cameraKey && (whole || map.inView(stop.ids))) return;
+    const move = () => { cameraKey = key; map.frameIds(ids, {animate: opts.animate}); };
     /* While the list is being scrolled, wait a moment so a fast flick does not start a move per block. */
     if (opts.settle) cameraTimer = setTimeout(move, 140); else move();
   }
@@ -485,8 +531,11 @@
     opts = opts || {};
     number = String(number);
     const day = dayOf(state.day);
-    if (!day.byNumber[number] || state.stop === number) return;
+    if (!day.byNumber[number]) return;
+    if (state.stop === number) { if (!opts.settle) syncPlanMap({animate: true}); return; }   /* a tap brings a lost pin back */
     state.stop = number;
+    state.at[day.day] = number;
+    atOverview = !!opts.overview;
     rows.forEach(row => {
       const on = row.dataset.stop === number, go = $('.stop-go', row);
       row.classList.toggle('is-active', on);
@@ -499,7 +548,7 @@
   function scrollToStop(number, smooth) {
     const i = rows.findIndex(row => row.dataset.stop === String(number));
     if (i < 0) return;
-    const top = i === 0 ? 0 : Math.max(0, Math.round(tops[i] - stickyBottom - 8));
+    const top = i === 0 ? 0 : Math.max(0, Math.round(tops[i] - stickyBottom - 96));
     const animated = !!smooth && !reduceMotion.matches && Math.abs(top - window.scrollY) > 2;
     lockUntil = performance.now() + (animated ? 1000 : 150);
     window.scrollTo({top: top, behavior: animated ? 'smooth' : 'auto'});
@@ -512,8 +561,8 @@
   function onScroll() {
     ticking = false;
     if (state.tab !== 'plan' || state.sheet || !rows.length || performance.now() < lockUntil) return;
-    /* The reading line sits a little under the map; the last row that has reached it is the active stop. */
-    const line = window.scrollY + stickyBottom + 56;
+    /* The reading line sits about 130px under the map; the last row whose heading has reached it is the active stop. */
+    const line = window.scrollY + stickyBottom + 130;
     let i = 0;
     for (let k = 0; k < tops.length; k++) { if (tops[k] <= line) i = k; else break; }
     setActive(rows[i].dataset.stop, {animate: true, settle: true});
@@ -543,14 +592,16 @@
     measure();
     const wanted = stop && day.byNumber[stop] ? String(stop) : day.stops[0].number;
     if (!dayChanged && state.stop === wanted) { if (tabChanged) window.scrollTo(0, saved.plan); return; }
-    setActive(wanted, {animate: !tabChanged && !dayChanged});
+    setActive(wanted, {animate: !tabChanged && !dayChanged, overview: wanted === day.stops[0].number});
     scrollToStop(wanted, false);
   }
-  function showBuy() {
+  function showBuy(shop) {
     const tabChanged = state.tab !== 'buy';
     if (tabChanged) switchTab('buy');
     if (!viewBuy.firstChild) renderBuy();
-    if (tabChanged) window.scrollTo(0, saved.buy);
+    const target = shop === null || shop === undefined ? null : $('#shop-' + shop);
+    if (target) window.scrollTo(0, Math.max(0, target.getBoundingClientRect().top + window.scrollY - topbar.offsetHeight - 12));
+    else if (tabChanged) window.scrollTo(0, saved.buy);
   }
   function showCalc() {
     const tabChanged = state.tab !== 'calc';
@@ -572,6 +623,7 @@
 
   /* ---------- routes and history ---------- */
   let hIndex = 0, hashTimer = 0;
+  const sheetScroll = {};
   function parse(hash) {
     const parts = String(hash || '').replace(/^#\/?/, '').split('/').filter(Boolean).map(s => { try { return decodeURIComponent(s); } catch (error) { return s; } });
     if (!parts.length) return null;
@@ -585,7 +637,7 @@
     }
     if (parts[0] === 'places') return {tab: 'plan', day: DAYS[0].day, stop: null, sheet: null};   /* the place library is gone */
     if (parts[0] === 'calc') return {tab: 'calc', sheet: null};
-    if (parts[0] === 'buy') return {tab: 'buy', sheet: null};
+    if (parts[0] === 'buy') return {tab: 'buy', shop: B.shops[Number(parts[1])] && parts[1] !== undefined ? Number(parts[1]) : null, sheet: null};
     if (parts[0] === 'place' && places[parts[1]]) return {tab: null, sheet: {type: 'place', id: parts[1]}};
     if (parts[0] === 'map') return {tab: 'plan', day: state.day, stop: null, sheet: null};
     return null;
@@ -594,9 +646,9 @@
     opts = opts || {};
     const hadSheet = !!state.sheet;
     /* Opening a stop's detail from the list leaves the list where it is; only a link from outside moves it. */
-    const overlay = opts.user && route.sheet && route.sheet.type === 'stop' && state.tab === 'plan' && state.day === route.day;
+    const overlay = (opts.user || (opts.pop && !opts.external)) && route.sheet && route.sheet.type === 'stop' && state.tab === 'plan' && state.day === route.day;
     if (route.tab === 'plan') { if (!overlay) showPlan(route.day, route.stop); }
-    else if (route.tab === 'buy') showBuy();
+    else if (route.tab === 'buy') showBuy(route.shop);
     else if (route.tab === 'calc') showCalc();
     else if (state.tab !== 'plan') {   /* a place sheet always sits over the plan, on the day the place belongs to */
       const first = route.sheet && route.sheet.type === 'place' && !state.tab ? (places[route.sheet.id].plan || [])[0] : null;
@@ -605,7 +657,7 @@
     state.sheet = route.sheet || null;
     if (state.sheet) {
       closeLayerMenu();
-      openSheet(sheetContent(state.sheet), !!opts.user && !hadSheet);
+      openSheet(sheetContent(state.sheet), !!opts.user && !hadSheet, opts.pop ? sheetScroll[hIndex] : 0);
     } else closeSheet();
     syncMap({animate: !opts.initial});
     syncChrome();
@@ -615,6 +667,7 @@
     const route = parse(hash);
     if (!route) return;
     if (how !== 'replace') settleHash();   /* the entry left behind must name the stop that is active now */
+    if (state.sheet) sheetScroll[hIndex] = sheetBody.scrollTop;   /* Back to this sheet returns to where it was read */
     const depth = (history.state && history.state.s) || 0;
     clearTimeout(hashTimer);
     try {
@@ -645,21 +698,30 @@
     hashTimer = setTimeout(settleHash, 250);
   }
   window.addEventListener('popstate', event => {
-    const route = parse(location.hash) || {tab: 'plan', day: state.day, stop: null, sheet: null};
     clearTimeout(hashTimer);
-    if (event.state && typeof event.state.b === 'number') hIndex = event.state.b;
+    if (zoom.open) zoom.close();
+    const route = parse(location.hash);
+    if (!route) {   /* an address that names nothing is replaced by what is on screen */
+      if (!(event.state && typeof event.state.b === 'number')) hIndex++;
+      try { history.replaceState({b: hIndex, s: 0}, '', baseHash()); } catch (error) {}
+      if (state.sheet) { state.sheet = null; closeSheet(); syncMap({}); }
+      return;
+    }
+    const known = !!(event.state && typeof event.state.b === 'number');
+    if (known) hIndex = event.state.b;
     else { hIndex++; try { history.replaceState({b: hIndex, s: route.sheet ? 1 : 0}, '', location.hash); } catch (error) {} }
-    apply(route, {pop: true});
+    apply(route, {pop: true, external: !known});
   });
 
   /* The day and the stop last read are kept on the device; a home-screen app can cold-reload after a hop to Google Maps. */
   function remember() {
-    try { localStorage.setItem(STORE, JSON.stringify({day: state.day, stop: state.stop})); } catch (error) {}
+    try { localStorage.setItem(STORE, JSON.stringify({day: state.day, stop: state.stop, at: state.at})); } catch (error) {}
   }
   function recall() {
     try {
       const kept = JSON.parse(localStorage.getItem(STORE) || 'null');
       const day = kept && DAYS.find(d => d.day === Number(kept.day));
+      if (kept && kept.at) DAYS.forEach(d => { const n = String(kept.at[d.day]); if (d.byNumber[n]) state.at[d.day] = n; });
       if (day && day.byNumber[String(kept.stop)]) return {tab: 'plan', day: day.day, stop: String(kept.stop), sheet: null};
     } catch (error) {}
     return null;
@@ -685,9 +747,11 @@
     if (state.layers.has(key)) state.layers.delete(key); else state.layers.add(key);
     button.setAttribute('aria-pressed', String(state.layers.has(key)));
     layerBtn.classList.toggle('is-on', state.layers.size > 0);
-    syncPlanMap({});
+    closeLayerMenu();
+    syncPlanMap({animate: true});
   });
-  $('#btn-base').addEventListener('click', () => navigate('#/place/base'));
+  /* 숙소: centre the map on it; its pin opens the page. */
+  $('#btn-base').addEventListener('click', () => { if (map.focusOn(G.meta.basePointId || 'base', {animate: true, force: true})) cameraKey = 'focus'; });
   $('#btn-zoom-in').addEventListener('click', () => map.zoomBy(1.7));
   $('#btn-zoom-out').addEventListener('click', () => map.zoomBy(1 / 1.7));
   document.addEventListener('pointerdown', event => {
@@ -714,7 +778,10 @@
         else window.scrollTo({top: 0, behavior: reduceMotion.matches ? 'auto' : 'smooth'});
         return;
       }
-      navigate(nav.getAttribute('href'), nav.dataset.nav === 'replace' ? 'replace' : 'push');
+      /* A day tab returns to the stop last read on that day. */
+      const toDay = nav.dataset.day ? Number(nav.dataset.day) : 0;
+      if (toDay && toDay === state.day && state.tab === 'plan' && !state.sheet) { goStop(dayOf(state.day).stops[0].number, true); return; }
+      navigate(toDay ? planHash(toDay, state.at[toDay]) : nav.getAttribute('href'), nav.dataset.nav === 'replace' ? 'replace' : 'push');
       return;
     }
     const zoomed = el.closest('[data-zoom]');
@@ -725,23 +792,27 @@
     if (detail) { navigate('#/day/' + state.day + '/stop/' + detail.dataset.detail + '/detail'); return; }
     const go = el.closest('[data-go]');
     if (go) { goStop(go.dataset.go, true); return; }
-    if (el.closest('a, button, summary')) return;
+    if (el.closest('a, button, summary, details, table, .alts')) return;
     const row = el.closest('.stop');
     if (row && viewPlan.contains(row)) goStop(row.dataset.stop, true);
   });
 
   const zoom = $('#zoom'), zoomImg = $('#zoom-img');
+  /* The enlarged photo is a history entry of its own, so Back closes it. */
   function openZoom(button) {
     zoomImg.src = button.dataset.zoom;
     zoomImg.alt = button.dataset.alt || '';
-    if (!zoom.open) zoom.showModal();
+    if (zoom.open) return;
+    zoom.showModal();
+    try { hIndex++; history.pushState({b: hIndex, s: 0, z: 1}, '', location.hash); } catch (error) {}
   }
   $('#zoom-close').addEventListener('click', () => zoom.close());
   zoom.addEventListener('click', event => { if (event.target === zoom) zoom.close(); });
+  zoom.addEventListener('close', () => { if (history.state && history.state.z) history.back(); });
 
   /* ---------- start ---------- */
   $('#brand').textContent = G.meta.titleKo;
-  dayTabs.innerHTML = DAYS.map(d => '<a class="seg-item" href="#/day/' + d.day + '" data-nav="replace" data-day="' + d.day + '"><span>' + d.day + '일차</span></a>').join('');
+  dayTabs.innerHTML = DAYS.map(d => '<a class="seg-item" href="#/day/' + d.day + '" data-nav="push" data-day="' + d.day + '"><span>' + d.day + '일차</span></a>').join('');
   layerMenu.innerHTML = LAYERS.map(layer => '<button type="button" data-layer="' + layer[0] + '" aria-pressed="false"><span>' + layer[1] + '</span>' + ICON.check + '</button>').join('');
 
   try { history.scrollRestoration = 'manual'; } catch (error) {}

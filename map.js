@@ -107,7 +107,7 @@
     const zoom = d3.zoom().scaleExtent([.6,40])
       .filter(event => event.type === 'wheel' ? event.ctrlKey : !event.button)
       .on('zoom', event => {
-        transform = event.transform;moved = true;
+        transform = event.transform;moved = true;reportZoom();
         if (popup) closePopup();
         if (ready) drawTransform(true);
       })
@@ -118,6 +118,15 @@
       });
     svg.call(zoom).on('dblclick.zoom',null);
     function closePopup() {if (popup) {popup.remove(); popup = null;}}
+    /* The view never goes wider than the whole region or closer than four times the block it was framed on. */
+    function reportZoom() {
+      const [kMin,kMax] = zoom.scaleExtent();
+      if (typeof options.onZoom === 'function') options.onZoom({atMin:transform.k <= kMin * 1.001,atMax:transform.k >= kMax * .999});
+    }
+    function limitZoom(blockK) {
+      const hard = Math.max(4,5 / pxPerMeter);
+      zoom.scaleExtent([1,blockK ? Math.max(1.5,Math.min(hard,blockK * 4)) : hard]);
+    }
     function emit(hit) {if (typeof options.onTap === 'function') options.onTap(hit);}
     function setRegion(key) {
       if (region === key) return;
@@ -176,7 +185,8 @@
       projection.fitExtent([[a.x,a.y],[a.x+a.w,a.y+a.h]],{type:'MultiPoint',coordinates:coords});
       pxPerMeter = projection.scale() / (EARTH * Math.cos(coords[0][1] * Math.PI / 180));
       const bounds = d3.geoPath(projection).bounds({type:'FeatureCollection',features:sides[region === 'dazaifu' ? 'dazaifu' : 'main']});
-      zoom.scaleExtent([.6,Math.max(4,5 / pxPerMeter)]).extent([[0,0],[width,height]])
+      limitZoom(0);
+      zoom.extent([[0,0],[width,height]])
         .translateExtent([[bounds[0][0]-20,bounds[0][1]-20],[bounds[1][0]+20,bounds[1][1]+20]]);
       drawBase();
       return true;
@@ -207,8 +217,13 @@
       const next = regionOf(first);
       target = ids.slice();
       if (!ready) {setRegion(next);resize(true);return ready;}
-      if (next !== region) {setRegion(next);fitRegion();applyTransform(cameraFor(ids) || d3.zoomIdentity,false);return true;}
-      applyTransform(cameraFor(ids),opts.animate);
+      const changed = next !== region;
+      if (changed) {setRegion(next);fitRegion();}
+      limitZoom(0);
+      const camera = cameraFor(ids) || d3.zoomIdentity;
+      limitZoom(camera.k);
+      applyTransform(camera,opts.animate && !changed);
+      reportZoom();
       return true;
     }
     /* Bring one place into view. Returns true when the camera had to move. */
@@ -221,11 +236,23 @@
       if (next !== region) {target = [id];setRegion(next);fitRegion();applyTransform(cameraFor([id]) || d3.zoomIdentity,false);return true;}
       const xy = transform.apply(projection(p.coords)), a = area();
       const inside = xy[0] >= a.x && xy[0] <= a.x+a.w && xy[1] >= a.y && xy[1] <= a.y+a.h;
-      if (inside && transform.k >= .3 / pxPerMeter) return false;
+      if (inside && transform.k >= .3 / pxPerMeter && !opts.force) return false;
       target = [id];
       const k = Math.min(zoom.scaleExtent()[1],Math.max(transform.k,.5 / pxPerMeter)), at = projection(p.coords);
       applyTransform(d3.zoomIdentity.translate(a.x+a.w/2,a.y+a.h/2).scale(k).translate(-at[0],-at[1]),opts.animate);
       return true;
+    }
+
+    /* True when one of these places is drawn inside the free part of the frame. */
+    function inView(ids) {
+      if (!ready) return false;
+      const a = area();
+      return ids.some(id => {
+        const p = byId.get(id);
+        if (!hasCoords(p) || regionOf(p) !== region) return false;
+        const xy = transform.apply(projection(p.coords));
+        return xy[0] >= a.x - 8 && xy[0] <= a.x + a.w + 8 && xy[1] >= a.y - 8 && xy[1] <= a.y + a.h + 8;
+      });
     }
 
     /* ---- route and the approximate base area ---- */
@@ -241,10 +268,12 @@
       const seen = new Set();
       segments.forEach(seg => {
         const key = [seg.from,seg.to].sort().join('>'), line = ends(seg);
+        /* The fan of lines to a meal's alternatives is only drawn while that meal is the active stop. */
+        if (seg.alt && (focusId || !activeNumbers.has(String(seg.meal)))) return;
         if (!line || seen.has(key)) return;
         seen.add(key);
         routeLayer.append('path').attr('d',d3.line()(line)).attr('fill','none').attr('stroke',T.accent)
-          .attr('stroke-width',seg.alt ? 1.6 : 2.4).attr('stroke-opacity',seg.alt ? .5 : .45).attr('stroke-linecap','round')
+          .attr('stroke-width',seg.alt ? 1.5 : 2.4).attr('stroke-opacity',seg.alt ? .32 : .45).attr('stroke-linecap','round')
           .attr('stroke-dasharray',seg.alt ? '1 5' : null);
       });
       /* The leg that leaves the active stop. */
@@ -277,7 +306,7 @@
         .filter(d => d.xy[0] >= -12 && d.xy[0] <= width + 12 && d.xy[1] >= -12 && d.xy[1] <= height + 12);
       const family = d => d.item.kind === 'visit' ? 'visit' : d.item.kind === 'base' ? 'base' : 'spot';
       /* Wide enough that two "N곳" badges, or two numbered pins, never sit on top of each other. */
-      const reach = {visit:23,spot:mode === 'places' ? 34 : 30};
+      const reach = {visit:23,spot:36};
       const groups = [];
       for (const d of positions) {
         const kin = family(d);
@@ -298,11 +327,11 @@
           group.alt = group.members.every(m => m.item.alt);
           group.text = group.on ? group.numbers.join('·') : numberText(group.numbers);
           group.h = group.on ? 28 : 22;
-          group.w = Math.max(group.h,Math.ceil(measure(group.text,group.on ? 13 : 11,700)) + (group.on ? 16 : 11));
+          group.w = Math.max(group.h,Math.ceil(measure(group.text,group.on ? 13 : 12,700)) + (group.on ? 16 : 10));
         } else if (group.family === 'base') {group.w = group.h = 22;}
         else if (group.members.length > 1) {
           group.text = group.members.length + '곳';
-          group.h = 20;group.w = Math.ceil(measure(group.text,10.5,700)) + 14;
+          group.h = 22;group.w = Math.ceil(measure(group.text,12,700)) + 14;
         } else {group.w = group.h = group.on ? 22 : mode === 'places' ? 13 : 12;}
       });
       return groups;
@@ -338,6 +367,7 @@
       frame.append(popup);close.focus();
     }
     function activate(group, button) {
+      if (group.family === 'visit' && group.alt && group.ids.length === 1) {closePopup();emit({type:'place',id:group.ids[0]});return;}
       if (group.family === 'visit') {closePopup();emit({type:'visit',numbers:group.numbers.map(String),ids:group.ids});return;}
       if (group.members.length === 1) {closePopup();emit({type:'place',id:group.ids[0]});return;}
       const coords = group.members.map(m => projection(m.item.p.coords));
@@ -356,7 +386,13 @@
       if (group.family === 'base') return mapName(group.members[0].item.p,12);
       if (group.family === 'visit') {
         const pick = group.on ? group.members.find(m => emphasised(m.item)) : group.ids.length === 1 ? group.members[0] : null;
-        return pick ? mapName(pick.item.p,group.on ? 14 : 11) : '';
+        if (!pick) return '';
+        /* Two branches of one restaurant need their branch names to be told apart. */
+        if (pick.item.alt) {
+          const letters = Array.from(String(fullName(pick.item.p)).replace(/\s[·|]\s/g,' '));
+          return letters.length > 16 ? letters.slice(0,15).join('') + '…' : letters.join('');
+        }
+        return mapName(pick.item.p,group.on ? 14 : 11);
       }
       return group.members.length === 1 ? mapName(group.members[0].item.p,group.on ? 14 : 10) : '';
     }
@@ -369,17 +405,19 @@
       groups.slice().sort((a,b) => order(a) - order(b)).forEach(group => {
         group.label = labelText(group);
         if (!group.label) return;
-        const h = group.on ? 24 : 16, inset = group.on ? 8 : 2;
-        const w = Math.ceil(measure(group.label,group.on ? 12 : 11,group.on ? 700 : 600)) + inset * 2;
+        const h = group.on ? 24 : 17, inset = group.on ? 8 : 2;
+        const w = Math.ceil(measure(group.label,12,group.on ? 700 : 600)) + inset * 2;
         const gx = group.w/2 + (group.on ? 9 : 4), gy = group.h/2 + (group.on ? 8 : 3);
         const candidates = [[gx,-h/2],[-w-gx,-h/2],[-w/2,-h-gy],[-w/2,gy],[gx-5,-h-gy+5],[-w-gx+5,-h-gy+5],[gx-5,gy-5],[-w-gx+5,gy-5]];
+        /* An emphasised name may step further out rather than sit on a neighbouring pin. */
+        if (group.on) candidates.push([gx+14,-h-6],[gx+14,6],[-w-gx-14,-h-6],[-w-gx-14,6],[-w/2,-h-gy-18],[-w/2,gy+18],[gx+26,-h/2],[-w-gx-26,-h/2]);
         let best = null;
         candidates.forEach(([x,y],index) => {
           const desiredX = group.x+x, desiredY = group.y+y;
           const rect = {x:Math.max(4,Math.min(width-w-4,desiredX)),y:Math.max(4,Math.min(height-h-4,desiredY)),w:w,h:h};
           const shift = Math.abs(rect.x-desiredX) + Math.abs(rect.y-desiredY);
           const overlapArea = occupied.reduce((sum,r) => sum+overlap(rect,r),0) + obstacles.reduce((sum,r) => sum+overlap(rect,r),0);
-          const score = overlapArea*10 + shift*2 + index;
+          const score = overlapArea*10 + shift*2 + index*3;
           if (!best || score < best.score) best = {x:rect.x-group.x,y:rect.y-group.y,rect:rect,score:score,clear:overlapArea === 0 && shift === 0};
         });
         if (!group.on && !best.clear) {group.label = '';return;}
@@ -401,14 +439,14 @@
       placeLabels(groups);
       drawn = [];
       /* Quiet pins are painted first and the emphasised one last, so it is never covered. */
-      const level = group => group.on ? 3 : group.family === 'visit' ? 2 : group.family === 'base' ? 1 : 0;
+      const level = group => group.on ? 3 : group.family === 'spot' ? 2 : 1;
       groups.slice().sort((a,b) => level(a) - level(b)).forEach(group => {
         const count = group.members.length, on = group.on;
         const g = pinLayer.append('g').attr('class','map-pin map-pin-' + group.family + (count > 1 ? ' is-cluster' : '') + (on ? ' is-on' : ''))
           .attr('transform','translate(' + group.x + ',' + group.y + ')').attr('role','button').attr('tabindex',0)
           .attr('aria-label',describe(group)).attr('data-map-point',group.ids[0]).style('cursor','pointer');
-        /* The touch area is larger than the symbol; small hollow pins get a little less so neighbours stay reachable. */
-        const hitH = group.family === 'visit' || on ? 44 : 38, hitW = Math.max(group.w,hitH);
+        /* The touch area is 44px whatever the symbol; places off the plan are painted over quiet numbered pins so they can be tapped. */
+        const hitH = 44, hitW = Math.max(group.w,hitH);
         g.append('rect').attr('x',-hitW/2).attr('y',-hitH/2).attr('width',hitW).attr('height',hitH).attr('fill','transparent').attr('aria-hidden','true');
         if (group.family === 'visit') {
           const hollow = group.alt && !on, w = group.w, h = group.h;
@@ -417,7 +455,7 @@
           g.append('rect').attr('class','map-pin-symbol').attr('x',-w/2).attr('y',-h/2).attr('width',w).attr('height',h).attr('rx',h/2)
             .attr('fill',on ? T.accent : hollow ? T.surface : T.ink).attr('stroke',hollow ? T.ink : T.surface).attr('stroke-width',hollow ? 1.6 : 2);
           const text = g.append('text').attr('class','map-pin-code').attr('text-anchor','middle').attr('dominant-baseline','central')
-            .attr('fill',on ? T.onAccent : hollow ? T.ink : T.surface).attr('font-size',on ? 13 : 11).attr('font-weight',700);
+            .attr('fill',on ? T.onAccent : hollow ? T.ink : T.surface).attr('font-size',on ? 13 : 12).attr('font-weight',700);
           if (on && group.numbers.length > 1) group.numbers.forEach((n,i) => {
             if (i) text.append('tspan').attr('fill-opacity',.6).text('·');
             text.append('tspan').attr('fill-opacity',group.strong.has(n) ? 1 : .6).text(n);
@@ -433,7 +471,7 @@
           g.append('rect').attr('class','map-pin-symbol').attr('x',-group.w/2).attr('y',-group.h/2).attr('width',group.w).attr('height',group.h).attr('rx',group.h/2)
             .attr('fill',solid ? T.ink : T.surface).attr('stroke',solid ? T.surface : T.ink2).attr('stroke-width',solid ? 1.5 : 1.3);
           g.append('text').attr('class','map-pin-code').attr('text-anchor','middle').attr('dominant-baseline','central')
-            .attr('fill',solid ? T.surface : T.ink2).attr('font-size',10.5).attr('font-weight',700).text(group.text);
+            .attr('fill',solid ? T.surface : T.ink2).attr('font-size',12).attr('font-weight',700).text(group.text);
         } else if (on) {
           g.append('circle').attr('r',16).attr('fill',T.accent).attr('fill-opacity',.2);
           g.append('circle').attr('class','map-pin-symbol').attr('r',10).attr('fill',T.accent).attr('stroke',T.surface).attr('stroke-width',2.5);
@@ -454,7 +492,7 @@
               .attr('font-size',12).attr('font-weight',700).attr('fill',T.ink).text(group.label);
           } else {
             label.append('text').attr('x',2).attr('y',group.labelH/2).attr('dominant-baseline','central')
-              .attr('font-size',11).attr('font-weight',600).attr('fill',group.family === 'visit' ? T.ink : T.ink2)
+              .attr('font-size',12).attr('font-weight',600).attr('fill',group.family === 'visit' ? T.ink : T.ink2)
               .attr('stroke',T.surface).attr('stroke-width',3).attr('stroke-linejoin','round').attr('paint-order','stroke').text(group.label);
           }
         }
@@ -503,7 +541,7 @@
     if (window.ResizeObserver) new ResizeObserver(() => resize(false)).observe(frame);
     window.addEventListener('resize',() => requestAnimationFrame(() => resize(false)));
     const instance = {
-      frame:frame,resize:resize,frameIds:frameIds,focusOn:focusOn,
+      frame:frame,resize:resize,frameIds:frameIds,focusOn:focusOn,inView:inView,
       /* One call sets what is shown and what is emphasised, then redraws once. */
       set:function(next){
         if ('mode' in next) mode = next.mode === 'places' ? 'places' : 'plan';

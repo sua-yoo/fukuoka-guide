@@ -1,17 +1,21 @@
 /* Option B · the look: Look 2 "노선도" in the Blue scheme.
    The twelve shared tokens come first; every color and corner radius below is one of them or is
-   derived from them, so ./looks.css can re-skin the option with ?look=<name>. */
+   derived from them, so ./looks.css can re-skin the option with ?look=<name>.
+
+   One set of rules for every screen:
+   - type by role: screen title 21/750 · item title 16/700 · sub-item title 15/700 · body 14 ·
+     secondary 13 · small secondary and tags 12 · panel heading 13/700 accent · link 13/650 accent
+   - radii: 6 (tags, chips, thumbnails, insets), 10 (controls, buttons, fields, photos), 14 (panels, sheet)
+   - panels: white, hairline border, 14px radius; hairlines are always 1px of --line
+   - buttons: 44px high, 10px radius; primary filled accent, secondary tint with accent text;
+     text links and disclosures are accent text with a 44px tap height
+   - accent is for the route, the active stop, links and clock times; nothing else */
 :root{
   --page:#eef1f5;--surface:#ffffff;--ink:#17202e;--ink-2:#566173;--line:#d9dee6;
   --accent:#1f5fbf;--on-accent:#ffffff;--time-ink:#174a99;--time-bg:#e3ecfb;
   --r-s:6px;--r-m:10px;--r-l:14px;
 }
-:root{
-  --tint:var(--time-bg);                                   /* the accent's pale partner */
-  --dot:var(--ink-2);                                      /* dotted walking line */
-  --r-btn:calc((var(--r-s) + var(--r-m)) / 2);             /* 8px buttons */
-  --r-seg:calc(var(--r-m) - 3px);
-}
+:root{--tint:var(--time-bg);--dot:var(--ink-2)}
 @supports (color:color-mix(in srgb,red,blue)){
   :root{--dot:color-mix(in srgb,var(--ink-2) 56%,var(--surface));--tint:color-mix(in srgb,var(--accent) 13%,var(--surface))}
 }
@@ -20,188 +24,153 @@ html{background:var(--page)}
 body{
   background:var(--page);color:var(--ink);
   font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;
-  font-size:14.5px;line-height:1.55;letter-spacing:-.012em;-webkit-font-smoothing:antialiased;
+  font-size:14px;line-height:1.55;letter-spacing:-.012em;-webkit-font-smoothing:antialiased;
 }
 strong{color:var(--ink);font-weight:650}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .time-mark{
   padding:1px 6px;border-radius:var(--r-s);background:var(--time-bg);color:var(--time-ink);
-  font-weight:700;font-variant-numeric:tabular-nums;-webkit-box-decoration-break:clone;box-decoration-break:clone;
+  font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;
 }
 .app{background:var(--page)}
 @media (min-width:481px){.app{border-left:1px solid var(--line);border-right:1px solid var(--line)}}
 
-/* Bars */
+/* ---------- roles ---------- */
+.day-title{font-size:21px;line-height:1.3;font-weight:750;letter-spacing:-.03em}
+.sheet-title{font-size:18px;line-height:26px;font-weight:750;letter-spacing:-.03em}
+.stop-title,.shop-name{font-size:16px;line-height:1.4;font-weight:700;letter-spacing:-.02em}
+.alt-name,.place-name,.buy-name,.plan-title{color:var(--ink);font-size:15px;line-height:1.4;font-weight:700;letter-spacing:-.02em}
+.sec-title{color:var(--accent);font-size:13px;line-height:1.5;font-weight:700}
+.stop-note,.tip,.alt-menu,.brand-row,.facts dd{color:var(--ink-2);font-size:14px}
+.day-sum,.day-hint,.leg,.fold-body,.alt-tip,.place-area,.shop-where,.sheet-meta,.info,.day-note,.calc-rate,.extra,
+.brand-location,.brand-row p,.facts dt,.request-label,.tt-single,.tt,.calc-hint{color:var(--ink-2);font-size:13px}
+.ja-name,.buy-size,.tt-heads,.tt-group caption,.pick,.sheet-h,.buy-alt,.calc-fields label,.calc-total{color:var(--ink-2);font-size:12px}
+.ja-name{line-height:1.5;font-weight:400;letter-spacing:0}
+.pick,.sheet-h,.buy-alt,.tt-heads,.tt-group caption,.calc-fields label,.calc-total{font-weight:650}
+.buy-size{font-weight:600}
+
+/* links, disclosures, buttons, tags */
+.leg-more,.text-link,.fold summary,.credits summary,.more,.credits .credit-lic,.info-line a{color:var(--accent);font-size:13px;font-weight:650}
+.btn{border-radius:var(--r-m);background:var(--tint);color:var(--accent);font-size:14px;font-weight:650}
+.btn--primary{background:var(--accent);color:var(--on-accent)}
+.tag{border:1px solid var(--line);border-radius:var(--r-s);background:var(--surface);color:var(--ink);font-size:12px;font-weight:650;line-height:1}
+.tag--quiet{color:var(--ink-2)}
+.tag-time{color:var(--ink-2);font-size:13px;line-height:22px;font-variant-numeric:tabular-nums}
+
+/* panels and hairlines */
+.block,.map-region,.map-note,.map-tools,.layer-menu,.map-cluster-choices{border:1px solid var(--line);background:var(--surface)}
+.block{border-radius:var(--r-l)}
+.map-tools,.layer-menu,.map-cluster-choices{border-radius:var(--r-m)}
+.map-region,.map-note{border-radius:var(--r-s)}
+.thumb,.buy-photo,.bullets{border-radius:var(--r-s)}
+.photo,.request{border-radius:var(--r-m)}
+.tt-heads,.map-cluster-heading,.sheet-head{border-bottom:1px solid var(--line)}
+.tt-group .tt-row,.map-cluster-place,.place-row,.buy-item,.plan-row,.facts>div{border-bottom:1px solid var(--line)}
+.tt-note,.alt+.alt,.credits li,.info-line,.brand-row,.calc-total{border-top:1px solid var(--line)}
+.facts,.buy-items,.plan-rows,.sheet-body .place-list{border-top:1px solid var(--line)}
+.map-cluster-place:last-child,.buy-items:last-child .buy-item:last-child{border-bottom:0}
+
+/* ---------- bars ---------- */
 .topbar{background:var(--surface);border-bottom:1px solid var(--line)}
 .brand{font-size:17px;font-weight:750;letter-spacing:-.03em}
 .seg{border-radius:var(--r-m);background:var(--page)}
-.seg-item{height:30px;border-radius:var(--r-seg);color:var(--ink-2);font-size:13.5px;font-weight:650}
-.seg-item{position:relative}
-.seg-item::after{content:"";position:absolute;left:0;right:0;top:-7px;bottom:-7px}   /* 44px touch height */
+.seg-item{border-radius:var(--r-s);color:var(--ink-2);font-size:14px;font-weight:650}
 .seg-item[aria-current]{background:var(--surface);color:var(--ink);box-shadow:0 0 0 1px var(--line)}
 .tabbar{background:var(--surface);border-top:1px solid var(--line)}
-.tab{color:var(--ink-2);font-size:13.5px;font-weight:650}
+.tab{color:var(--ink-2);font-size:14px;font-weight:650}
 .tab[aria-current]{color:var(--accent)}
 .tab:focus-visible,.seg-item:focus-visible{outline-offset:-2px}
 
-/* Map plates */
+/* ---------- map chrome ---------- */
 .mapwrap{background:var(--surface);border-bottom:1px solid var(--line)}
 .map svg text{font-family:inherit;letter-spacing:0}
 .map-pin:focus-visible .map-pin-symbol{stroke:var(--accent);stroke-width:3px}
-.map-region,.map-tools,.layer-menu,.map-cluster-choices{border:1px solid var(--line);background:var(--surface)}
-.map-region{border-radius:var(--r-s);font-size:12px;font-weight:650;line-height:1}
-.map-tools,.layer-menu,.map-cluster-choices{border-radius:var(--r-m)}
+.map-region,.map-note{font-size:12px;font-weight:650;line-height:1.3}
+.map-note{color:var(--ink-2)}
+.map-tools button{color:var(--ink);font-size:12px;font-weight:650;line-height:1.2}
 .map-tools button:not([hidden])~button,.layer-menu button+button{border-top:1px solid var(--line)}
 .map-tools button[aria-expanded=true],.map-tools button.is-on{color:var(--accent)}
+.map-tools button:disabled{color:var(--dot);cursor:default}
 .map-tools button:focus-visible,.layer-menu button:focus-visible{outline-offset:-3px}
 .layer-menu button{color:var(--ink-2);font-size:13px;font-weight:650}
 .layer-menu .icon{color:var(--accent)}
 .layer-menu button[aria-pressed=true]{color:var(--ink)}
-.map-cluster-heading{border-bottom:1px solid var(--line)}
 .map-cluster-heading strong{font-size:13px;font-weight:700}
 .map-cluster-close{color:var(--ink-2)}
-.map-cluster-place{border-bottom:1px solid var(--line);font-size:14px;line-height:1.4}
-.map-cluster-place:last-child{border-bottom:0}
+.map-cluster-place{font-size:14px;line-height:1.4}
 .map-cluster-place-name{font-weight:650}
-.map-cluster-place-name small{color:var(--ink-2);font-size:11px;font-weight:400}
+.map-cluster-place-name small{color:var(--ink-2);font-size:12px;font-weight:400}
 
-/* Day */
-.day-title{font-size:21px;line-height:1.3;font-weight:750;letter-spacing:-.03em}
-.day-sum{color:var(--ink-2);font-size:13px}
-.block{border:1px solid var(--line);border-radius:var(--r-l);background:var(--surface)}
-.sec-title{color:var(--accent);font-size:12.5px;font-weight:700}
+/* ---------- day ---------- */
 .stop::before,.leg::before{background:var(--line)}
 .leg.is-walk::before{background:repeating-linear-gradient(to bottom,var(--dot) 0 3px,transparent 3px 7px)}
 .leg.is-ride::before{background:var(--accent)}
 .badge circle{fill:var(--ink)}
 .badge text{fill:var(--surface);font-weight:700;letter-spacing:0}
-.stop.is-active>.badge circle{fill:var(--accent);stroke:var(--tint);stroke-width:8px;paint-order:stroke}
-.stop.is-active>.badge text{fill:var(--on-accent)}
-.stop-time{font-size:12.5px;line-height:1.4;font-weight:700;font-variant-numeric:tabular-nums}
+.stop.is-active .stop-pin circle{fill:var(--accent);stroke:var(--tint);stroke-width:8px;paint-order:stroke}
+.stop.is-active .stop-pin text{fill:var(--on-accent)}
+.stop-time{font-size:14px;line-height:1.4;font-weight:700;font-variant-numeric:tabular-nums}
 .clock{color:var(--accent)}
-.words{color:var(--ink-2);font-weight:600}
-.more{color:var(--accent);font-size:12.5px;font-weight:650;line-height:1}
-.stop-title{font-size:16px;line-height:1.4;font-weight:700;letter-spacing:-.02em}
-.stop-note{color:var(--ink-2);font-size:14px}
-.bullets{border-radius:var(--r-s);background:var(--page);color:var(--ink-2);font-size:13.5px}
-.leg{color:var(--ink-2);font-size:12.5px}
-.leg-dur{color:var(--ink);font-weight:650;font-variant-numeric:tabular-nums}
+.words{color:var(--ink-2)}
+.more{line-height:1}
+.bullets{background:var(--page);color:var(--ink-2);font-size:13px}
+.leg-dur{color:var(--accent);font-weight:650;font-variant-numeric:tabular-nums}
 .leg-dist{font-variant-numeric:tabular-nums}
-.leg-more,.fold summary{color:var(--accent);font-size:12.5px;font-weight:650}
-.tt-single{color:var(--ink-2);font-size:13px}
-.tt-single b{color:var(--ink);font-weight:700;font-variant-numeric:tabular-nums}
-.tt-conn{color:var(--ink-2)}
-.tt{font-size:12.5px;line-height:1.45;color:var(--ink-2)}
-.tt-cap{color:var(--ink);font-weight:650}
-.tt-heads{border-bottom:1px solid var(--line);font-size:11.5px;font-weight:650}
-.tt-group caption{color:var(--ink-2);font-size:11.5px;font-weight:650}
-.tt-group .tt-row{border-bottom:1px solid var(--line)}
-.tt-time{color:var(--ink);font-size:14px;font-weight:700;font-variant-numeric:tabular-nums}
-.calc-rate .leg-more{min-height:0;margin:0}
-.fold-body{color:var(--ink-2);font-size:13px}
-.tt-note{border-top:1px solid var(--line)}
+.tt{line-height:1.45}
+.tt-single b,.tt-time{color:var(--ink);font-weight:700;font-variant-numeric:tabular-nums}
+.tt-time{font-size:14px}
 .tt-head{color:var(--ink);font-weight:650}
-.pick{color:var(--ink-2);font-size:12px;font-weight:650}
-.alts--cards .alt{border:1px solid var(--line);border-radius:var(--r-m)}
-.alts:not(.alts--cards) .alt+.alt{border-top:1px solid var(--line)}
-.alt-name{font-size:13.5px;line-height:1.4;font-weight:650}
-.alt-menu,.alt-tip{color:var(--ink-2);font-size:12.5px;line-height:1.5}
-.thumb{border-radius:var(--r-s);background:var(--page)}
-.alts--cards .thumb{border-radius:0}
-.thumb.is-contain{background:var(--surface)}
-.day-note{color:var(--ink-2);font-size:12.5px}
-.day-next{font-weight:700}
-.tag{border:1px solid var(--line);border-radius:var(--r-s);background:var(--surface);font-size:11px;font-weight:650;line-height:1}
-.tag--quiet{color:var(--ink-2)}
-.tag-time{color:var(--ink-2);font-size:12px;line-height:20px;font-variant-numeric:tabular-nums}
+.thumb{background:var(--page)}
+.thumb.is-contain,.photo.is-contain{border:1px solid var(--line);background:var(--surface)}
+.day-next{color:var(--ink);font-size:15px;font-weight:700}
 
-/* Places */
-.lib-note{color:var(--ink-2);font-size:12.5px}
-.place-row{border-bottom:1px solid var(--line)}
-.place-name{font-size:15px;line-height:1.4;font-weight:700;letter-spacing:-.02em}
-.place-area{color:var(--ink-2);font-size:13px}
-.empty{color:var(--ink-2)}
-.info{color:var(--ink-2);font-size:12.5px}
-.credits summary{color:var(--ink)}
-.credits li{border-top:1px solid var(--line)}
-.credit-name{color:var(--ink);font-weight:650}
-.credits .credit-lic,.info-line a{color:var(--accent);font-weight:650}
-.info-line{border-top:1px solid var(--line)}
-
-/* 살 것 */
-.shop-name{margin-top:2px;font-size:17px;line-height:1.4;font-weight:700;letter-spacing:-.02em}
-.shop-where{color:var(--ink-2);font-size:13px}
-.buy-items{margin-top:6px;border-top:1px solid var(--line)}
-.buy-item{border-bottom:1px solid var(--line)}
-.fold .buy-items{margin-top:0}
-.fold .buy-item:last-child{border-bottom:0}
-.buy-photo{border:1px solid var(--line);border-radius:var(--r-s);background:var(--surface)}
-.buy-name{color:var(--ink);font-size:14.5px;line-height:1.4;font-weight:700}
-.buy-size{color:var(--ink-2);font-size:12.5px;font-weight:600}
+/* ---------- 살 것 ---------- */
+.shop-name{margin-top:2px}
+.buy-items{margin-top:6px}
+.buy-photo{border:1px solid var(--line);background:var(--surface)}
 .buy-price{font-size:13px;font-variant-numeric:tabular-nums}
-.buy-yen{color:var(--ink-2)}
-.buy-won{color:var(--ink);font-weight:700}
+.buy-yen{color:var(--ink);font-weight:700}
+.buy-won{color:var(--ink-2)}
 .zoom{border-radius:var(--r-l);background:var(--surface)}
 .zoom::backdrop{background:var(--ink);opacity:.4}
-.zoom-close{border-radius:var(--r-btn);background:var(--surface);color:var(--ink)}
+.zoom-close{border-radius:var(--r-m);background:var(--surface);color:var(--ink)}
 
-/* Sheet */
+/* ---------- 계산기 ---------- */
+.calc-fields input,.calc-fields select{border:1px solid var(--line);border-radius:var(--r-m);background:var(--surface);color:var(--ink);font-size:17px;font-weight:400;font-variant-numeric:tabular-nums}
+.calc-fields input:focus,.calc-fields select:focus{border-color:var(--accent);outline:none}
+.calc-fields input[aria-invalid=true]{border-color:var(--time-ink)}
+.calc-hint{font-weight:400}
+.calc-total output{color:var(--ink);font-size:21px;font-weight:750;letter-spacing:-.03em;font-variant-numeric:tabular-nums;text-align:right}
+
+/* ---------- sheet ---------- */
 .sheet{
   border:1px solid var(--line);border-bottom:0;border-top-left-radius:var(--r-l);border-top-right-radius:var(--r-l);
   background:var(--surface);color:var(--ink);
 }
 .sheet::backdrop{background:var(--ink);opacity:.22}
-.sheet-head{border-bottom:1px solid var(--line)}
-.sheet-title{font-size:18px;line-height:26px;font-weight:750;letter-spacing:-.03em}
 .sheet-close{color:var(--ink-2)}
-.sheet-meta{color:var(--ink-2);font-size:12.5px}
-.sheet-meta [lang=ja]{letter-spacing:0}
-.sheet-place{color:var(--ink);font-size:14.5px;font-weight:650}
-.photo{border-radius:var(--r-m);background:var(--page)}
-.photo.is-contain{border:1px solid var(--line);background:var(--surface)}
-.what{font-size:15px;font-weight:600}
+.photo{background:var(--page)}
+.what{color:var(--ink);font-size:15px;font-weight:600}
 .what--plain{font-weight:400}
-.tip{color:var(--ink-2);font-size:14px}
-.facts{border-top:1px solid var(--line)}
-.facts>div{border-bottom:1px solid var(--line)}
-.facts dt{color:var(--ink-2);font-size:12.5px;line-height:22px}
-.facts dd{font-size:14px;font-variant-numeric:tabular-nums}
-.request{border-radius:var(--r-m);background:var(--page)}
-.request-label{color:var(--ink-2);font-size:12.5px}
-.request-ja{font-size:24px;line-height:1.4;font-weight:700;letter-spacing:0}
-.sheet-h{color:var(--ink-2);font-size:12px;font-weight:650}
-.brand-row{border-top:1px solid var(--line);font-size:14px}
+.facts dt{line-height:22px}
+.facts dd{color:var(--ink);font-variant-numeric:tabular-nums}
+.request{background:var(--page)}
+.request-ja{color:var(--ink);font-size:24px;line-height:1.4;font-weight:700;letter-spacing:0}
 .brand-row a,.brand-row strong{color:var(--ink);font-weight:650}
 .brand-row a,.extra a{text-decoration:underline;text-decoration-color:var(--line);text-decoration-thickness:1px;text-underline-offset:3px}
-.brand-location,.brand-row p{color:var(--ink-2);font-size:13px}
-.extra h3{font-size:14.5px;font-weight:700}
-.extra{color:var(--ink-2);font-size:13.5px}
-.btn{border-radius:var(--r-btn);background:var(--tint);color:var(--accent);font-size:13.5px;font-weight:650}
-.btn--primary{background:var(--accent);color:var(--on-accent)}
-.plan-rows,.sheet-body .place-list{border-top:1px solid var(--line)}
-.plan-row{border-bottom:1px solid var(--line)}
-.plan-title{font-weight:700}
+.extra h3{color:var(--ink);font-size:15px;font-weight:700}
+.credit-name{color:var(--ink);font-weight:650}
+
+/* ---------- the guide's install and offline row (from pwa.css in the published build) ---------- */
+#appTools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 16px 0;padding:0;border:0;background:none;color:var(--ink-2);font-size:13px}
+#appTools button{
+  display:inline-flex;align-items:center;justify-content:center;height:44px;padding:0 14px;border:0;
+  border-radius:var(--r-m);background:var(--tint);color:var(--accent);font:inherit;font-size:14px;font-weight:650;box-shadow:none;
+}
+#offlineStatus{color:var(--ink-2);font-size:13px}
+.install-help{margin:8px 16px 0;padding:0;border:0;background:none;color:var(--ink-2);font-size:13px;line-height:1.55}
 
 @media (hover:hover){
   .tab:hover,.seg-item:hover,.sheet-close:hover,.layer-menu button:hover{color:var(--ink)}
-  .map-tools button:hover,.layer-menu button:hover{background:var(--page)}
+  .map-tools button:not(:disabled):hover,.layer-menu button:hover{background:var(--page)}
 }
-
-.credits summary{display:flex;align-items:center;gap:4px;min-height:44px;font-weight:650}
-.credits[open]>summary .icon{transform:rotate(90deg)}
-
-/* additions */
-.map-note{border:1px solid var(--line);border-radius:var(--r-s);background:var(--surface);color:var(--ink-2);font-size:12px;font-weight:650;line-height:1.3}
-.ja-name{color:var(--ink-2);font-size:12px;line-height:1.5;font-weight:400;letter-spacing:0}
-.buy-alt{color:var(--ink-2);font-size:12px;font-weight:650}
-.buy-yen{color:var(--ink);font-weight:700}
-.buy-won{color:var(--ink-2);font-weight:400}
-.page-foot{color:var(--ink-2);font-size:12.5px}
-.calc-fields label{color:var(--ink-2);font-size:12.5px;font-weight:650}
-.calc-fields input,.calc-fields select{border:1px solid var(--line);border-radius:var(--r-btn);background:var(--surface);color:var(--ink);font-size:17px;font-variant-numeric:tabular-nums}
-.calc-fields input:focus,.calc-fields select:focus{border-color:var(--accent);outline:none}
-.calc-fields input[aria-invalid=true]{border-color:var(--time-ink)}
-.calc-total{border-top:1px solid var(--line);color:var(--ink-2);font-size:13px;font-weight:650}
-.calc-total output{color:var(--ink);font-size:22px;font-weight:750;letter-spacing:-.02em;font-variant-numeric:tabular-nums;text-align:right}
-.calc-rate{color:var(--ink-2);font-size:12.5px}
-.buy-items:last-child .buy-item:last-child{border-bottom:0}
